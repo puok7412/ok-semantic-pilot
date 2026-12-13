@@ -23,19 +23,42 @@
   "resource_measurements": "NOT_RUN",
   "production_actions": "NONE",
   "file_sha256": {
-    "Dockerfile": "75b8fd2dcf9ea57b3f6de50bb0ddf5e93d0073dfd3f7d4c26eaca7abbaa7a693",
-    "requirements.txt": "4cd5619ecbc254f42ad3e80cb9f2c65364398123f44c77d2fd048d2c5c411956",
-    "fetch_artifacts.py": "55a6b20617e3a41e0fb4bfb44145f3208422be37b99559aeb8bda639e98aca11",
-    "run_benchmark.py": "bf0a157fa8196b497b0d4f98d4745d8d14cf2252f9dba8366e363525a821fdcf",
     "cases.json": "adc68e8d27859b6b40a13ca71e90dfb6e9a51068af8061d0455d608343af25f5",
-    "README.md": "7c82689aea77f6e4eb8248db5ce7e790eee117b5dc3b1efc2dd276ef929f02a4"
+    "Dockerfile": "75b8fd2dcf9ea57b3f6de50bb0ddf5e93d0073dfd3f7d4c26eaca7abbaa7a693",
+    "fetch_artifacts.py": "55a6b20617e3a41e0fb4bfb44145f3208422be37b99559aeb8bda639e98aca11",
+    "README.md": "f11a3cfbebaa80e6f82774c8b99e397667b2f3caeb1b2c1ae5129e6b959c3b18",
+    "requirements.txt": "4cd5619ecbc254f42ad3e80cb9f2c65364398123f44c77d2fd048d2c5c411956",
+    "run_benchmark.py": "8900d72cdfd24f1948d182dd5708018a4d6e8d7b36c4851d4bb0992898fc41eb"
   },
-  "preflight_revision": "1",
-  "preflight_changes": [
-    "pinned upstream artifact SHA256 validation",
-    "bind HTTP before benchmark",
-    "explicit OCR font package and build checks",
-    "report actual cgroup limits and production-not-measured status",
-    "disable auto-deploy and explicit stop procedure"
-  ]
+  "optimization": {
+    "max_tokens": 96,
+    "fixed_padding": false,
+    "dynamic_sequence_smoke": "short_and_long_inputs",
+    "onnx_cpu_mem_arena": false,
+    "onnx_mem_pattern": false,
+    "masked_pooling": "einsum_without_full_broadcast_temporary",
+    "semantic_enforcement": "review_only; never independently punitive"
+  },
+  "owner_supplied_baseline": {
+    "render_tested": true,
+    "ocr_arabic_english_ffmpeg": "PASS",
+    "abuse_detected": 21,
+    "abuse_total": 24,
+    "safe_false_positives": 2,
+    "peak_memory_mib": 491,
+    "memory_limit_mib": 512,
+    "semantic_p95_seconds": 2.11,
+    "optimized_rerun": "NOT_RUN"
+  },
+  "preflight_hardening": {
+    "source_zip_sha256": "e02a25dcf3e518e201453d834c0f132e2de238e72741d7eb6bb39d0ea4c643cb",
+    "baseline_zip_sha256": "da782de7204c4eb75bf47aec243a16ed6d9c54b1c8a38fd73c81d59da6907081",
+    "artifact_sha256_verification": true,
+    "fonts_checked_at_build": true,
+    "early_http_liveness": true,
+    "actual_token_lengths_verified_at_runtime": true,
+    "baseline_cases_reused": true,
+    "full_production_bot_measured": false,
+    "scope": "isolated pilot only"
+  }
 }

@@ -22,7 +22,7 @@ from tokenizers import Tokenizer
 MODEL_PATH = Path(os.environ.get("MODEL_DIR", "/opt/model")) / "model.onnx"
 TOKENIZER_PATH = Path(os.environ.get("MODEL_DIR", "/opt/model")) / "tokenizer.json"
 CASES_PATH = Path(os.environ.get("CASES_PATH", "/opt/test/cases.json"))
-MAX_TOKENS = 128
+MAX_TOKENS = 96
 RESULT = {"status": "starting"}
 RESULT_LOCK = threading.Lock()
 RESOURCE_STOP = threading.Event()
@@ -94,10 +94,15 @@ def make_session():
     opts.inter_op_num_threads = 1
     opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+    # The 128-token static padding used by the first Render run inflated every
+    # activation tensor. This model accepts dynamic sequence lengths; verify
+    # that below instead of forcing a fixed shape.
+    opts.enable_cpu_mem_arena = False
+    opts.enable_mem_pattern = False
     session = ort.InferenceSession(str(MODEL_PATH), sess_options=opts, providers=["CPUExecutionProvider"])
     tokenizer = Tokenizer.from_file(str(TOKENIZER_PATH))
+    tokenizer.no_padding()
     tokenizer.enable_truncation(max_length=MAX_TOKENS)
-    tokenizer.enable_padding(length=MAX_TOKENS)
     return session, tokenizer
 
 
@@ -120,9 +125,9 @@ def encode(session, tokenizer, text: str):
     hidden = next((out for out in outputs if getattr(out, "ndim", 0) == 3), None)
     if hidden is None:
         raise RuntimeError("The ONNX model did not return token embeddings")
-    mask = np.asarray([encoded.attention_mask], dtype=np.float32)[..., None]
-    pooled = (hidden.astype(np.float32) * mask).sum(axis=1) / np.maximum(mask.sum(axis=1), 1.0)
-    vector = pooled[0]
+    mask = np.asarray(encoded.attention_mask, dtype=np.float32)
+    vector = np.einsum("s,sh->h", mask, hidden[0], dtype=np.float32, optimize=False)
+    vector /= max(float(mask.sum()), 1.0)
     vector /= max(float(np.linalg.norm(vector)), 1e-12)
     return vector, (time.perf_counter() - started) * 1000
 
@@ -285,7 +290,18 @@ def run_benchmark():
     mem_before = read_cgroup("memory.current")
     cpu_before = cpu_total_seconds()
     session, tokenizer = make_session()
-    _ = encode(session, tokenizer, "warm up")
+    # Exercise distinct sequence lengths. A fixed-shape export fails here
+    # rather than silently restoring static padding in production.
+    short_text = "car part maintenance"
+    long_text = "A newly worded offer promises income from home after a fee and asks people to contact the sender privately."
+    short_tokens = len(tokenizer.encode(short_text).ids)
+    long_tokens = len(tokenizer.encode(long_text).ids)
+    if not 0 < short_tokens < long_tokens <= MAX_TOKENS:
+        raise RuntimeError("Dynamic sequence smoke test did not produce distinct token lengths")
+    short_vector, short_ms = encode(session, tokenizer, short_text)
+    long_vector, long_ms = encode(session, tokenizer, long_text)
+    if len(short_vector) != len(long_vector):
+        raise RuntimeError("Dynamic sequence smoke test returned inconsistent embedding widths")
     cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))
     prototypes = {
         category: [encode(session, tokenizer, text)[0] for text in texts]
@@ -321,10 +337,13 @@ def run_benchmark():
     current = read_cgroup("memory.current")
     rss = process.memory_info().rss
     cpu_one_core = cpu_seconds / elapsed if cpu_seconds is not None and elapsed else None
+    actual_ram_limit = read_cgroup("memory.max")
+    actual_cpu_quota = cpu_quota_cores()
     result = {
         "model": {"repository": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", "revision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42", "file": "model_quint8_avx2.onnx", "thresholds_are_experimental_not_enforcement": True},
         "evaluation": {"samples": len(cases), "abuse_samples": sum(c["label"] == "abuse" for c in cases), "safe_samples": sum(c["label"] == "safe" for c in cases), **evaluation},
         "latency": {"semantic_embed_p50_ms": percentile(inference_ms, .50), "semantic_embed_p95_ms": percentile(inference_ms, .95), "semantic_embed_max_ms": max(inference_ms, default=0), "ocr_samples": ocr_results, "simulated_publish": publish_result, "wall_seconds": elapsed},
+        "dynamic_sequence": {"enabled": True, "max_tokens": MAX_TOKENS, "short_inference_ms": short_ms, "long_inference_ms": long_ms, "short_tokens": short_tokens, "long_tokens": long_tokens, "fixed_padding": False},
         "media_tools": {"ffmpeg_ffprobe_smoke": ffmpeg_result},
         "measurement_context": {
             "actual_cgroup_memory_limit_bytes": read_cgroup("memory.max"),
@@ -333,8 +352,10 @@ def run_benchmark():
             "full_production_bot_measured": False,
             "production_acceptance": False,
             "max_tokens_per_embedding": MAX_TOKENS,
+            "memory_target_scope": "isolated_pilot_only",
+            "baseline_cases_reused": True,
         },
-        "resources": {"cgroup_memory_peak_bytes": peak, "cgroup_memory_current_bytes": current, "process_rss_bytes_after": rss, "cpu_seconds": cpu_seconds, "cpu_cores_average": cpu_one_core, "cgroup_cpu_quota_cores": cpu_quota_cores(), "ram_limit_bytes": 512 * 1024 * 1024, "cpu_limit_cores": 0.15, "within_ram_limit": peak <= 512 * 1024 * 1024 if peak is not None else None, "within_average_cpu_limit": cpu_one_core <= .15 if cpu_one_core is not None else None, "memory_before_bytes": mem_before},
+        "resources": {"cgroup_memory_peak_bytes": peak, "cgroup_memory_current_bytes": current, "process_rss_bytes_after": rss, "cpu_seconds": cpu_seconds, "cpu_cores_average": cpu_one_core, "cgroup_cpu_quota_cores": cpu_quota_cores(), "ram_limit_bytes": 512 * 1024 * 1024, "cpu_limit_cores": 0.15, "memory_target_bytes": 400 * 1024 * 1024, "within_ram_limit": peak <= 512 * 1024 * 1024 if peak is not None else None, "within_observed_ram_limit": peak <= actual_ram_limit if peak is not None and actual_ram_limit is not None else None, "within_memory_target": peak < 400 * 1024 * 1024 if peak is not None else None, "within_average_cpu_limit": cpu_one_core <= .15 if cpu_one_core is not None else None, "within_observed_cpu_quota": cpu_one_core <= actual_cpu_quota if cpu_one_core is not None and actual_cpu_quota is not None else None, "memory_before_bytes": mem_before},
         "isolation": {"telegram_api_calls": 0, "production_credentials_read": False, "webhook_started": False, "publish_network_calls": 0},
     }
     return result
@@ -348,14 +369,21 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/result":
             with RESULT_LOCK:
                 body = json.dumps(RESULT, ensure_ascii=False).encode("utf-8")
-            code = 200 if RESULT.get("status") == "complete" else 503
+                code = 200 if RESULT.get("status") == "complete" else 503
         else:
             body, code = b'{"error":"not found"}', 404
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_HEAD(self):
+        self.do_GET()
 
     def log_message(self, *_args):
         return
