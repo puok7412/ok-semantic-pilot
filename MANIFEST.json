@@ -1,0 +1,41 @@
+{
+  "package": "Isolated Render semantic and media acceptance harness",
+  "python": "3.12",
+  "render_service": "Docker web service on Free plan only",
+  "model_repo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+  "model_revision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+  "onnx_file": "onnx/model_quint8_avx2.onnx",
+  "model_license": "Apache-2.0",
+  "cases": {
+    "languages": [
+      "Arabic",
+      "English",
+      "Chinese",
+      "Russian"
+    ],
+    "abuse": 24,
+    "total": 44,
+    "safe": 20
+  },
+  "local_docker_used": false,
+  "render_build": "NOT_RUN",
+  "render_inference": "NOT_RUN",
+  "resource_measurements": "NOT_RUN",
+  "production_actions": "NONE",
+  "file_sha256": {
+    "Dockerfile": "75b8fd2dcf9ea57b3f6de50bb0ddf5e93d0073dfd3f7d4c26eaca7abbaa7a693",
+    "requirements.txt": "4cd5619ecbc254f42ad3e80cb9f2c65364398123f44c77d2fd048d2c5c411956",
+    "fetch_artifacts.py": "55a6b20617e3a41e0fb4bfb44145f3208422be37b99559aeb8bda639e98aca11",
+    "run_benchmark.py": "bf0a157fa8196b497b0d4f98d4745d8d14cf2252f9dba8366e363525a821fdcf",
+    "cases.json": "adc68e8d27859b6b40a13ca71e90dfb6e9a51068af8061d0455d608343af25f5",
+    "README.md": "7c82689aea77f6e4eb8248db5ce7e790eee117b5dc3b1efc2dd276ef929f02a4"
+  },
+  "preflight_revision": "1",
+  "preflight_changes": [
+    "pinned upstream artifact SHA256 validation",
+    "bind HTTP before benchmark",
+    "explicit OCR font package and build checks",
+    "report actual cgroup limits and production-not-measured status",
+    "disable auto-deploy and explicit stop procedure"
+  ]
+}
